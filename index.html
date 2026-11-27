@@ -497,7 +497,7 @@ function t2n(s){const [a,b]=s.split(':').map(Number);return a+b/60;}
 function won(n){return Math.round(n).toLocaleString()+'원';}
 
 /* ═══════════ 상태 + 저장 (localStorage) ═══════════ */
-const APP_VER='3.6.1'; // 배포할 때마다 올리면 사용자에게 업데이트 배너가 뜸
+const APP_VER='3.6.2'; // 배포할 때마다 올리면 사용자에게 업데이트 배너가 뜸
 const SKEY='farmplanet.app.v2';
 /* ▼ 관리자 권한 이메일 — 여기 적힌 이메일의 계정이 관리자(대표님)가 됩니다 */
 const ADMIN_EMAILS=['candy310r@gmail.com','lurid7979@gmail.com'];
@@ -991,7 +991,7 @@ function wifiFailModal(actName, ip, onFail){
  const body = ip
    ? `<div class="muted" style="font-size:12px;line-height:1.85">지금 연결된 곳이 매장 와이파이로 확인되지 않아요.<br>
         지금 IP <b style="color:var(--ink)">${escAttr(ip)}</b><br>등록된 매장 와이파이 <b style="color:var(--ink)">${escAttr(wifiList().join(', ')||'없음')}</b><br>
-        <span style="font-size:11px">매장 와이파이에서만 출근할 수 있어요. 매장에 계신데 다르다면 인터넷 사업자가 IP를 바꾼 것이니, 관리자가 아래에서 등록해 주세요.</span></div>`
+        <span style="font-size:11px">매장 와이파이에서만 ${actName}할 수 있어요. 매장에 계신데 다르다면 인터넷 사업자가 IP를 바꾼 것이니, 관리자가 아래에서 등록해 주세요.</span></div>`
    : `<div class="muted" style="font-size:12px;line-height:1.85">${navigator.onLine===false?'<b style="color:var(--warn)">인터넷에 연결돼 있지 않아요.</b><br>매장 와이파이에 연결한 뒤 <b>다시 확인</b>을 눌러주세요.':'네트워크 확인에 실패했어요.<br>매장 와이파이 연결을 확인하고 <b>다시 확인</b>을 눌러주세요.'}</div>`;
  openModal(`<h3>${actName} 확인이 안 됐어요</h3>${body}
    <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px">
@@ -1060,7 +1060,8 @@ function clockOut(){ const a=attToday(); if(!a||!a.in){toast('먼저 출근하�
  const b=attOpenBreak(a); if(b)b.e=Date.now(); a.out=Date.now(); logAtt(); pushAttDone('out'); render(); reAtt(); toast('퇴근했습니다 — 시각이 다르면 기록 수정 요청하세요'); }
 function breakStart(){ const a=attToday(); if(!a||!a.in||a.out){toast('출근 상태에서만 가능해요');return;} if(attOpenBreak(a)){toast('이미 휴게 중이에요');return;}
  a.breaks.push({s:Date.now()}); logAtt(); render(); reAtt(); toast('휴게 시작 — 푹 쉬세요'); }
-function breakEnd(){ const a=attToday(); const b=a&&attOpenBreak(a); if(!b){toast('휴게 중이 아니에요');return;} b.e=Date.now(); logAtt(); render(); reAtt(); toast('복귀했습니다'); }
+function breakEnd(){ const a=attToday(); if(!(a&&attOpenBreak(a))){toast('휴게 중이 아니에요');return;}
+ wifiGate('업무 복귀',()=>{ const a2=attToday(), b=a2&&attOpenBreak(a2); if(!b)return; b.e=Date.now(); logAtt(); render(); reAtt(); toast('복귀했습니다'); }); }   // 매장 와이파이에서만 복귀
 /* 오늘 실제 근무(ms) = 퇴근-출근 - 휴게합, 급여·주휴수당(하우머치식) */
 function workedMs(a){ if(!a||!a.in)return 0; const end=a.out||Date.now(); let ms=end-a.in;
  (a.breaks||[]).forEach(b=>{ if(!b.s)return; const be=b.e||(a.out||Date.now()); ms-=Math.max(0,be-b.s); }); return Math.max(0,ms); }
@@ -2874,7 +2875,7 @@ function filterInv(q){ invQ=q; invFreezeReset(); const el=$('invList'); if(el)el
 function invDateShift(d){ const b=new Date((invDate||todayK())+'T00:00:00'); b.setDate(b.getDate()+d); const iso=dk(b); if(iso>todayK())return; invDate=iso; invFreezeReset(); render(); }
 function invDatePick(iso){ if(iso&&iso<=todayK())invDate=iso; invFreezeReset(); render(); }
 /* 품목 추가·수정 (앱 모달 폼) */
-function invForm(i){ if(!isAdmin(curUser())){toast('품목 추가·수정은 대표님·매니저만 가능해요');return;}
+function invForm(i){ if(!isAdmin(curUser())){toast('품목 추가·수정은 대표님·매니저만 가능해요');return;} i=invRef(i); if(i===-2)return;
  const v= i>=0? INV[i] : {name:'',unit:'개',par:0,cat:(invCat&&invCat!=='미분류'?invCat:'')}; if(i>=0&&!v)return;
  const cats=catList().filter(c=>c!=='미분류');
  openModal(`<h3>${i>=0?'품목 수정':'품목 추가'}</h3>
@@ -2889,7 +2890,7 @@ function invForm(i){ if(!isAdmin(curUser())){toast('품목 추가·수정은 대
        <option value="" ${!(v.grp||'').trim()?'selected':''}>묶지 않음</option>
        ${invGroupNames().map(g=>`<option value="${escAttr(g)}" ${(v.grp||'').trim()===g?'selected':''}>${escAttr(g)}</option>`).join('')}
        <option value="__new__">＋ 새 묶음 만들기…</option></select></div>
-   <div class="row" style="margin-top:14px"><button class="btn sec" onclick="closeModal()">취소</button><button class="btn" onclick="saveItemForm(${i})">저장</button></div>`);
+   <div class="row" style="margin-top:14px"><button class="btn sec" onclick="closeModal()">취소</button><button class="btn" onclick="saveItemForm(${i>=0?`'${v.id}'`:-1})">저장</button></div>`);
  setTimeout(()=>{const el=$('ivName');if(el)el.focus();},60); }
 function invGroupNames(){ const set=[]; INV.forEach(v=>{const g=(v.grp||'').trim(); if(g&&!set.includes(g))set.push(g);}); return set; }
 function ivGrpNew(sel){ const n=(prompt('새 묶음 이름:','')||'').trim();
@@ -2905,7 +2906,7 @@ function invSimilar(name,exclId){ // 이름이 겹치는(포함·공통어) 기�
    if(en.includes(norm)||norm.includes(en))return true;           // 레몬 ⊂ 레몬청, 로메인 ⊂ 세척로메인
    return invTokens(v.name).some(t=>toks.includes(t)); });         // 카라멜 소스 / 카라멜 시럽(공통어 '카라멜')
 }
-function saveItemForm(i){
+function saveItemForm(i){ i=invRef(i); if(i===-2){toast('그 사이 품목이 지워졌어요');closeModal();return;}
  const name=($('ivName')?$('ivName').value:'').trim(); if(!name){toast('이름을 입력하세요');return;}
  const unit=(($('ivUnit')?$('ivUnit').value:'')||'개').trim()||'개';
  const par=parseFloat($('ivPar')?$('ivPar').value:'0')||0;
@@ -2924,8 +2925,8 @@ function saveItemForm(i){
    closeModal();
    askConfirm(`비슷한 품목이 이미 있어요: <b>${escAttr(names)}</b><br>중복이 아니라면 <b>묶음</b>으로 함께 관리하는 걸 추천해요.<br><br>그래도 새로 추가할까요?`,'그래도 추가',doAdd);
  } else doAdd(); }
-function delInvItem(i){ if(!isAdmin(curUser())){toast('삭제는 대표님·매니저만 가능해요');return;} const v=INV[i]; if(!v)return;
- askConfirm(`<b>${v.name}</b> 품목을 삭제할까요?`,'삭제',()=>{ const vv=INV[i]; if(vv){IDEL=[...new Set([...(IDEL||[]),vv.id])]; INV.splice(i,1);} invFreezeReset(); save();render();toast('삭제했습니다'); }); }
+function delInvItem(i){ if(!isAdmin(curUser())){toast('삭제는 대표님·매니저만 가능해요');return;} i=invRef(i); const v=INV[i]; if(!v)return; const id=v.id;
+ askConfirm(`<b>${escAttr(v.name)}</b> 품목을 삭제할까요?`,'삭제',()=>{ const k=INV.findIndex(x=>x.id===id); if(k>=0){IDEL=[...new Set([...(IDEL||[]),id])]; INV.splice(k,1);} invFreezeReset(); save();render();toast('삭제했습니다'); }); }
 /* 실사·입고 (앱 숫자 모달) */
 let _invNumCb=null;
 function invNumModal(title,label,val,cb){
@@ -2934,29 +2935,32 @@ function invNumModal(title,label,val,cb){
    <div class="row" style="margin-top:14px"><button class="btn sec" onclick="closeModal()">취소</button><button class="btn" onclick="invNumOk()">저장</button></div>`);
  _invNumCb=cb; setTimeout(()=>{const el=$('invNum');if(el){el.focus();try{el.select();}catch(e){}}},60); }
 function invNumOk(){ const el=$('invNum'); const n=parseFloat(el?el.value:''); if(isNaN(n)){toast('숫자를 입력하세요');return;} const cb=_invNumCb; _invNumCb=null; closeModal(); if(cb)cb(n); }
-function invStep(i,d){ const v=INV[i]; if(!v)return; const was=(v.onHand||0); const nv=Math.max(0,was+d); if(nv===was)return;
+function invStep(i,d){ i=invRef(i); const v=INV[i]; if(!v)return; const was=(v.onHand||0); const nv=Math.max(0,was+d); if(nv===was)return;
  v.onHand=nv; invLog(v, d>0?'입고':'사용', d, nv); v.mt=Date.now(); save();
  // 순서는 고정이라 재정렬하지 않는다 → 연타해도 버튼이 밀려나지 않음
  if(tab==='inv'){ const el=$('invList'); if(el){ el.innerHTML=invListHTML(isAdmin(curUser())); initInvSort(); }
    const b=$('invReorder'); if(b)b.style.display=invOrderStale()?'':'none'; }
  else render(); }
 function invResort(){ invFreeze=null; render(); toast('정렬을 새로고침했어요'); }
-function invSet(i){ const v=INV[i]; if(!v)return; // 실사·입고 통합: 지금 실제 수량을 입력
+function invSet(i){ i=invRef(i); const v=INV[i]; if(!v)return; // 실사·입고 통합: 지금 실제 수량을 입력
  invNumModal(`${v.name} · 수량`, `지금 실제 수량 (${v.unit})`, v.onHand||0, n=>{ const go=()=>{ const delta=n-(v.onHand||0); v.onHand=n; invLog(v,'실사',delta,n); v.mt=Date.now(); save();render();toast(`${v.name} ${n}${v.unit}로 맞췄습니다`); };
    if(invBigJump(v,n,v.onHand||0)) setTimeout(()=>askConfirm(`<b>${escAttr(v.name)} ${n}${escAttr(v.unit)}</b> 맞나요?<br>평소보다 훨씬 많아요. <b>${escAttr(v.unit)}</b> 단위로 센 숫자인지 확인해 주세요.<br><span class="muted">(낱개·g·박스 안 개수를 그대로 적으면 안 돼요)</span>`,'맞아요, 저장',go),80);
    else go(); }); }
-function invPendingOrder(v){ // 이 품목으로 진행 중인 발주(수량 입력 전)
+function invPendingOrder(v){ // 이 품목으로 진행 중인 발주(담김·발주됨, 수량 입력 전)
  if(!v)return null;
- return (ORDERS||[]).find(o=>o.invId===v.id && o.st==='ordered' && !o.dvqty) || null; }
-function invGoDeliver(i){ const v=INV[i]; if(!v)return;
+ return (ORDERS||[]).find(o=>o.invId===v.id && o.st==='ordered' && !o.dvqty)
+     || (ORDERS||[]).find(o=>o.invId===v.id && o.st==='wait') || null; }
+function invRef(x){ if(typeof x==='string'){ const k=INV.findIndex(v=>v.id===x); return k<0?-2:k; } return x; }   // 화면의 품목은 id로 찾는다(순서가 바뀌어도 엉뚱한 품목이 안 눌리게)
+function invGoOrder(){ ordTab='order'; go('order'); toast('발주 목록에서 발주하세요'); }
+function invGoDeliver(i){ i=invRef(i); const v=INV[i]; if(!v)return;
  dvDate=todayK(); ordTab='deliver'; go('order');
  toast(`${v.name} — 배송 탭에서 받은 수량을 입력하세요`); }
-function invOrder(i){ const v=INV[i]; if(!v)return;
+function invOrder(i){ i=invRef(i); const v=INV[i]; if(!v)return;
  if(invPendingOrder(v)){ invGoDeliver(i); return; }   // 이미 발주됨 → 배송 탭으로
  const now=Date.now();
  ORDERS.push({id:'o'+now.toString(36)+Math.random().toString(36).slice(2,6),who:curUser().name,txt:v.name,dt:fmtDT(),ts:now,mt:now,
-   st:'ordered',od:fmtDT(),odts:now,invId:v.id,unit:v.unit});   // 재고에서 담으면 바로 발주됨 → 배송 탭에서 수량 입력
- save();render();toast(`${v.name} — 발주됨으로 담았습니다 (배송 탭에서 수량 입력)`); }
+   st:'wait',invId:v.id,unit:v.unit});   // 발주 목록에 '대기'로 담기만 — 실제 발주는 발주 화면에서
+ save();render();toast(`${v.name} — 발주 목록에 담았어요`); }
 
 /* 분류 관리 (생성 후 여러 품목을 한 번에 담기) */
 function openCatMgr(){ if(!isAdmin(curUser())){toast('분류 관리는 대표님·매니저만 가능해요');return;}
@@ -2986,12 +2990,12 @@ function assignCat(c){
  openModal(`<h3>${c} — 품목 담기</h3>
    <div class="muted" style="font-size:11.5px;margin-bottom:8px">이 분류에 넣을 품목을 <b>모두 체크</b>하세요. 해제하면 이 분류에서 빠져요.</div>
    <div style="max-height:52vh;overflow:auto">
-   ${INV.length? INV.map((v,i)=>`<label class="ck" style="cursor:pointer;gap:9px"><input type="checkbox" class="acheck" data-i="${i}" ${catOf(v)===c?'checked':''} style="width:19px;height:19px;flex:none"><div class="tx" style="font-size:12.5px">${v.name}${(catOf(v)!=='미분류'&&catOf(v)!==c)?` <span class="muted" style="font-size:10px">· 현재 ${catOf(v)}</span>`:''}</div></label>`).join('') : '<p class="muted" style="font-size:12px">등록된 품목이 없어요.</p>'}
+   ${INV.length? INV.map((v,i)=>`<label class="ck" style="cursor:pointer;gap:9px"><input type="checkbox" class="acheck" data-id="${v.id}" ${catOf(v)===c?'checked':''} style="width:19px;height:19px;flex:none"><div class="tx" style="font-size:12.5px">${v.name}${(catOf(v)!=='미분류'&&catOf(v)!==c)?` <span class="muted" style="font-size:10px">· 현재 ${catOf(v)}</span>`:''}</div></label>`).join('') : '<p class="muted" style="font-size:12px">등록된 품목이 없어요.</p>'}
    </div>
    <div class="row" style="margin-top:12px"><button class="btn sec" onclick="openCatMgr()">취소</button><button class="btn" onclick="applyAssign('${jq(c)}')">담기</button></div>`); }
 function applyAssign(c){
  const boxes=document.querySelectorAll('.acheck'); let n=0;
- boxes.forEach(b=>{ const i=+b.getAttribute('data-i'); const v=INV[i]; if(!v)return;
+ boxes.forEach(b=>{ const v=INV.find(x=>x.id===b.getAttribute('data-id')); if(!v)return;
    if(b.checked){ if((v.cat||'')!==c){v.cat=c; v.mt=Date.now();} n++; }
    else if((v.cat||'')===c){ v.cat=''; v.mt=Date.now(); } });
  save(); closeModal(); render(); toast(`${c}에 ${n}개 품목을 담았습니다`); }
@@ -3003,16 +3007,17 @@ function invItemCard(v,i,admin,pos){ const lowF=isLow(v);
      <div style="flex:1"><b style="font-size:13.5px">${v.name}</b>${(v.grp||'').trim()?`<span style="display:inline-block;margin-left:5px;font-size:10px;font-weight:800;color:#5a7a63;background:#eaf3ec;border-radius:20px;padding:1px 7px;vertical-align:1px">묶음·${escAttr(v.grp.trim())}</span>`:''}
        <div class="muted" style="font-size:11px">기준 ${v.par}${v.unit}${lowF?` · <b style="color:#b04a3f">발주 필요</b>`:''}</div></div>
      <div style="display:flex;align-items:center;gap:7px">
-       <button class="istep" onclick="event.stopPropagation();invStep(${i},-1)" aria-label="1 줄이기">−</button>
+       <button class="istep" onclick="event.stopPropagation();invStep('${v.id}',-1)" aria-label="1 줄이기">−</button>
        <div style="text-align:center;min-width:40px"><b style="font-size:19px;color:${lowF?'#b04a3f':'var(--deep)'}">${v.onHand||0}</b><span class="muted" style="font-size:11px"> ${v.unit}</span></div>
-       <button class="istep" onclick="event.stopPropagation();invStep(${i},1)" aria-label="1 늘리기">＋</button></div>
+       <button class="istep" onclick="event.stopPropagation();invStep('${v.id}',1)" aria-label="1 늘리기">＋</button></div>
    </div>
    <div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap">
-     <button class="cam" onclick="invSet(${i})">수량 입력</button>
+     <button class="cam" onclick="invSet('${v.id}')">수량 입력</button>
      ${(()=>{ const po=invPendingOrder(v);
-        if(po) return `<button class="cam" style="color:#c07d3a;border-color:#f0d9bd;background:#fdf6ec;font-weight:800" onclick="invGoDeliver(${i})">발주됨 · 수량 입력</button>`;
-        return lowF?`<button class="cam" style="color:var(--deep);border-color:#bfe0c8;font-weight:800" onclick="invOrder(${i})">발주 담기</button>`:''; })()}
-     ${admin?`<span class="oact" onclick="invForm(${i})">수정</span><span class="oact del" onclick="delInvItem(${i})">삭제</span>`:''}
+        if(po&&po.st==='wait') return `<button class="cam" style="color:#5a7a63;border-color:#cfe0d3;background:#f1f7f2;font-weight:800" onclick="invGoOrder()">담김 · 발주 목록</button>`;
+        if(po) return `<button class="cam" style="color:#c07d3a;border-color:#f0d9bd;background:#fdf6ec;font-weight:800" onclick="invGoDeliver('${v.id}')">발주됨 · 수량 입력</button>`;
+        return lowF?`<button class="cam" style="color:var(--deep);border-color:#bfe0c8;font-weight:800" onclick="invOrder('${v.id}')">발주 담기</button>`:''; })()}
+     ${admin?`<span class="oact" onclick="invForm('${v.id}')">수정</span><span class="oact del" onclick="delInvItem('${v.id}')">삭제</span>`:''}
    </div></div>`;
 }
 let invView='stock';   // 'stock'=재고 기입 · 'flow'=입출고 현황
@@ -4129,6 +4134,10 @@ function planTodoCount(){ const t=todayK(); return plansOn(t).filter(p=>!planDon
 /* ═══════════ 업데이트 내역 (새로고침 후 무엇이 바뀌었는지) ═══════════ */
 const VER_KEY='farmplanet.lastver';
 const CHANGELOG=[
+ {v:'3.6.2', d:'2026-11-27', items:[
+   '<b>재고에서 발주 담기</b>는 이제 발주 목록에 담기기만 해요 — 실제 발주는 발주 화면에서',
+   '분류를 바꾸거나 순서를 옮긴 뒤 다른 품목이 눌리던 문제 수정',
+   '<b>휴게 복귀</b>는 매장 와이파이에서만 돼요' ]},
  {v:'3.6.1', d:'2026-11-05', items:[
    '<b>재고 순서 바꿀 때 렉 수정</b> — 자리가 바뀐 품목만 저장하고, 내가 보낸 저장이 되돌아올 때 화면을 다시 그리지 않아요' ]},
  {v:'3.6.0', d:'2026-11-04', items:[
