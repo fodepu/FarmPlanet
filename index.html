@@ -497,7 +497,7 @@ function t2n(s){const [a,b]=s.split(':').map(Number);return a+b/60;}
 function won(n){return Math.round(n).toLocaleString()+'원';}
 
 /* ═══════════ 상태 + 저장 (localStorage) ═══════════ */
-const APP_VER='3.6.2'; // 배포할 때마다 올리면 사용자에게 업데이트 배너가 뜸
+const APP_VER='3.7.0'; // 배포할 때마다 올리면 사용자에게 업데이트 배너가 뜸
 const SKEY='farmplanet.app.v2';
 /* ▼ 관리자 권한 이메일 — 여기 적힌 이메일의 계정이 관리자(대표님)가 됩니다 */
 const ADMIN_EMAILS=['candy310r@gmail.com','lurid7979@gmail.com'];
@@ -613,7 +613,7 @@ function inRange(path){ const r=_v3Range||v3RangeNow(); const [c,id]=path.split(
  if(c==='ck') return id>=r.cLo;
  return true; }
 const V3_ADMIN_COLLS=['config','staff','shifts'];       // 관리자만 쓰는 컬렉션(규칙과 동일)
-const V3_NO_DELETE=['config','users','att'];             // 삭제하지 않는 컬렉션
+const V3_NO_DELETE=['config','users','att','kb'];             // 삭제하지 않는 컬렉션
 let _hyReady={};   // 이번 실행에서 서버 내용을 한 번이라도 받은 목록. 받기 전엔 그 목록을 쓰지 않는다(폰에 남은 옛 사본이 서버의 새 내용을 덮어쓰던 문제)
 function v3CanWrite(path,admin,force){ const c=path.split('/')[0];
  if(V3_ADMIN_COLLS.includes(c)&&!admin)return false;
@@ -625,7 +625,11 @@ function v3CanWrite(path,admin,force){ const c=path.split('/')[0];
 function v3Project(){
  const P={}; const put=(p,o)=>{ P[p]=clean(o); };
  put('config/store',{STORE_IP,STORE_IPS,WIFILOCK,WIFISTRICT,STORE_LOC,WAGE,PATTERN,HOL,HDEL,SCHED_TS,ROOMS,CATS,CATMT,CDEL,DELETED,ODEL,IDEL,PDEL,
-   MANJ:MAN?JSON.stringify(MAN):null, RECJ:REC?JSON.stringify(REC):null});   // 매뉴얼·레시피는 중첩 배열이라 문자열로
+   MANJ:MAN?JSON.stringify(MAN):null, RECJ:REC?JSON.stringify(REC):null});   // 매뉴얼·레시피는 중첩 배열이라 문자열로(옛 사본, 관리자만 씀)
+ if(!_kbDenied && _hyReady.config){   // 매뉴얼·레시피 본문 — 직원 누구나 편집. 항목별로 따로 저장돼 동시에 다른 항목을 고쳐도 안 덮임
+   const pk=(arr)=>({o:arr.map(x=>x.id), items:Object.fromEntries(arr.map(x=>[x.id,JSON.stringify(x)]))});
+   if(Array.isArray(MAN)) put('kb/man',pk(MAN));
+   if(Array.isArray(REC)){ REC.forEach((r,i)=>{ if(!r.id)r.id='rx'+i; }); put('kb/rec',pk(REC)); } }
  const real=(STAFF||[]).filter(s=>s&&s.id&&!s.sid);
  const okEmails=real.filter(s=>!s.pending&&s.email).map(s=>s.email.toLowerCase());
  const adEmails=real.filter(s=>!s.pending&&s.email&&isAdmin(s)).map(s=>s.email.toLowerCase());
@@ -657,7 +661,7 @@ async function pushSyncNow(force){
   const proj=v3Project(), admin=isAdmin(curUser());
   const ops=[]; for(const path in proj){ if(!v3CanWrite(path,admin,force))continue; const j=cj(proj[path]); if(!force&&_lastDocJSON[path]===j)continue; ops.push({path,obj:proj[path],j}); }
   const dels=Object.keys(_lastDocJSON).filter(p=>!(p in proj)&&!V3_NO_DELETE.includes(p.split('/')[0])&&(admin||!V3_ADMIN_COLLS.includes(p.split('/')[0])));
-  const NESTED={shifts:['e'],attlog:['d'],ck:['open','mid','close'],plandone:['d'],config:['STORE_IPS'],users:['reads'],inv:['hist']};
+  const NESTED={shifts:['e'],attlog:['d'],ck:['open','mid','close'],plandone:['d'],config:['STORE_IPS'],users:['reads'],inv:['hist'],kb:['items']};
   const run=async(op)=>{ const [c,id]=op.path.split('/'); const ref=doc(_fsDb,c,id);
     const before=_lastDocJSON[op.path];
     try{
@@ -675,7 +679,7 @@ async function pushSyncNow(force){
       }
       if(V3_ID_COLLS.includes(c)){ knownLoad(); _known.add(op.path); }
       n++; }
-    catch(e){ fails++; if(before===undefined)delete _lastDocJSON[op.path]; else _lastDocJSON[op.path]=before; console.warn('v3 쓰기 실패',op.path,e&&(e.code||e.message)); } };
+    catch(e){ const kbNo=/^kb\//.test(op.path)&&/permission|denied/i.test((e&&(e.code||e.message))||''); if(kbNo)_kbDenied=true; else fails++; if(before===undefined)delete _lastDocJSON[op.path]; else _lastDocJSON[op.path]=before; console.warn('v3 쓰기 실패',op.path,e&&(e.code||e.message)); } };
   const del=async(p)=>{ const [c,id]=p.split('/'); try{ await deleteDoc(doc(_fsDb,c,id)); delete _lastDocJSON[p]; if(_known)_known.delete(p); n++; }catch(e){ fails++; console.warn('v3 삭제 실패',p,e&&e.code); } };
   for(let i=0;i<ops.length;i+=20) await Promise.all(ops.slice(i,i+20).map(run));
   for(let i=0;i<dels.length;i+=20) await Promise.all(dels.slice(i,i+20).map(del));
@@ -692,6 +696,7 @@ function v3Subscribe(){
  const {collection,doc,query,where,onSnapshot}=_fsApi;
  const onErr=(what)=>(err)=>{ const code=(err&&(err.code||err.message))||String(err);
    if(/permission|denied|unauthenticated/i.test(code)){ if(!_fbUid){ _syncDenied=true; return; }
+     if(what==='kb'){ _kbDenied=true; return; }   // 보안 규칙에 kb가 아직 없음 → 옛 방식(관리자만)
      if(what==='staff'){ _syncDenied=true; _syncStat='승인 대기'; if(_pendingUser){const e=_pendingUser;_pendingUser=null;clearTimeout(_authTO);_authForce=true;onFbLogin(e);} }
      return; }
    _syncStat='수신 오류: '+code; console.warn('v3 수신 오류',what,err); };
@@ -700,8 +705,11 @@ function v3Subscribe(){
    if(what!=='wages'&&what!=='signups'&&!(snap.metadata&&snap.metadata.fromCache)) _hyReady[what]=1;
    v3AfterHydrate(what); },onErr(what))); };
  sub(doc(_fsDb,'config','store'),s=>hyDoc('config/store',s,d=>{ ({STORE_IP,STORE_IPS,WIFILOCK,WIFISTRICT,STORE_LOC,WAGE,PATTERN,HOL,HDEL,SCHED_TS,ROOMS,CATS,CATMT,CDEL,DELETED,ODEL,IDEL,PDEL}=Object.assign({STORE_IP,STORE_IPS,WIFILOCK,WIFISTRICT,STORE_LOC,WAGE,PATTERN,HOL,HDEL,SCHED_TS,ROOMS,CATS,CATMT,CDEL,DELETED,ODEL,IDEL,PDEL},d));
-   try{ MAN=d.MANJ?JSON.parse(d.MANJ):null; }catch(e){} try{ REC=d.RECJ?JSON.parse(d.RECJ):null; }catch(e){}
+   if(!_kbHas.man){ try{ MAN=d.MANJ?JSON.parse(d.MANJ):null; }catch(e){} } if(!_kbHas.rec){ try{ REC=d.RECJ?JSON.parse(d.RECJ):null; }catch(e){} }   // kb 문서가 있으면 그쪽이 우선
    if(!ROOMS||!ROOMS.length)ROOMS=defaultRooms(); }),'config');
+ ['man','rec'].forEach(k=>sub(doc(_fsDb,'kb',k),s=>{ const path='kb/'+k;
+   if(!s.exists()){ _kbHas[k]=false; delete _lastDocJSON[path]; return false; }
+   _kbHas[k]=true; return hyDoc(path,s,d=>{ const v=kbParse(d); if(k==='man')MAN=v; else REC=v; }); },'kb'));
  sub(collection(_fsDb,'staff'),s=>{ hyColl('staff',s,()=>STAFF.filter(x=>!x.sid),arr=>{ const sg=STAFF.filter(x=>x.sid); STAFF=[...arr,...sg];
      STAFF.forEach((x,i)=>{ if(FIXED_COLORS[x.id])x.c=FIXED_COLORS[x.id]; if(!x.c)x.c=PALETTE[i%PALETTE.length]; if(MANAGER_EMAILS.includes((x.email||'').toLowerCase()))x.mgr=true; });
      const b=STAFF.find(x=>x.id==='boss'); if(b)b.email=ADMIN_EMAILS[0];
@@ -739,7 +747,9 @@ function hyDoc(path,snap,apply){ if(!snap.exists()){ delete _lastDocJSON[path]; 
  if(v3Dirty(path))return false;                // 내가 아직 안 보낸 편집이 있으면 이 조각은 지킨다
  if(_lastDocJSON[path]===j)return false;       // 이미 맞춘 내용(내 쓰기의 메아리)
  apply(data); _lastDocJSON[path]=j; return true; }
-let _projCache=null;   // 스냅샷 하나를 처리하는 동안만 쓰는 투영 캐시(문서마다 전체 투영을 다시 하면 렉)
+let _projCache=null, _kbDenied=false, _kbHas={man:false,rec:false};
+function kbParse(d){ const items=d.items||{}, out=[], seen={}; (d.o||[]).forEach(id=>{ if(items[id]&&!seen[id]){ try{ out.push(JSON.parse(items[id])); seen[id]=1; }catch(e){} } });
+ Object.keys(items).forEach(id=>{ if(!seen[id]){ try{ out.push(JSON.parse(items[id])); }catch(e){} } }); return out; }   // 스냅샷 하나를 처리하는 동안만 쓰는 투영 캐시(문서마다 전체 투영을 다시 하면 렉)
 function v3Dirty(path){ if(!(path in _lastDocJSON))return false;
  if(!v3CanWrite(path,isAdmin(curUser()),false))return false;   // 내가 쓸 수 없는 문서는 지킬 편집도 없다 → 서버 내용을 받는다
  const p=(_projCache||(_projCache=v3Project()))[path]; return p!==undefined && cj(p)!==_lastDocJSON[path]; }
@@ -1696,9 +1706,13 @@ function screenHome(){
 
 /* ═══════════ 매뉴얼 · 레시피 (관리자 편집 가능) ═══════════ */
 function manList(){ return Array.isArray(MAN)?MAN:MANUAL; }
+function canKB(){ const u=curUser(); return !!(u&&!u.pending); }   // 매뉴얼·레시피 편집: 승인된 직원 전원
+function kbBlocked(){ if(_kbDenied&&!isAdmin(curUser())){ toast('직원 편집이 아직 켜지지 않았어요 — 대표님이 보안 규칙을 게시해야 해요'); return true; } return false; }
+function kbIx(list,x){ return typeof x==='string'? list.findIndex(o=>o&&o.id===x) : x; }
+function kbBy(o){ return o&&o.by? `<div class="muted" style="font-size:10.5px;margin-top:6px">✎ ${escAttr(o.by)}${o.mt?' · '+fmtDT2(o.mt):''}</div>` : ''; }
 function recList(){ return Array.isArray(REC)?REC:RECIPES; }
 function manEnsure(){ if(!Array.isArray(MAN)) MAN=manList().map(m=>Object.assign({},m)); return MAN; }
-function recEnsure(){ if(!Array.isArray(REC)) REC=recList().map(r=>({n:r.n,c:r.c,t:(r.t||[]).slice(),ing:(r.ing||[]).map(x=>[x[0],x[1]])})); return REC; }
+function recEnsure(){ if(!Array.isArray(REC)) REC=recList().map((r,i)=>({id:r.id||('rx'+i),n:r.n,c:r.c,t:(r.t||[]).slice(),ing:(r.ing||[]).map(x=>[x[0],x[1]])})); return REC; }
 function manBody(m){ // 편집한 항목은 일반 텍스트, 기본 항목은 원래 서식
  if(m.body!==undefined) return escAttr(m.body).replace(/\n/g,'<br>');
  return m.html||''; }
@@ -1706,7 +1720,7 @@ function manText(m){ return m.body!==undefined? m.body : String(m.html||'').repl
 function manId(){ return 'm'+Date.now().toString(36)+Math.random().toString(36).slice(2,5); }
 
 function screenManual(){
- const admin=isAdmin(curUser());
+ const admin=canKB();
  return `<h2 class="title">${IC('book')}매뉴얼 · 레시피</h2>
   <input class="search" id="msearch" placeholder="검색: 나사, 연유라떼, 식기세척기…" oninput="filterManual(this.value)">
   ${admin?`<div class="row" style="gap:6px;margin-bottom:10px">
@@ -1716,17 +1730,17 @@ function screenManual(){
 }
 function renderManual(q=""){
  q=q.trim().toLowerCase();
- const admin=isAdmin(curUser());
+ const admin=canKB();
  let mh="";
  manList().forEach((m,i)=>{
    const hay=(m.t+(m.kw||'')+manText(m)).toLowerCase();
    if(q&&!hay.includes(q))return;
    mh+=`<div class="acc" id="acc_${m.id}"><div class="h" onclick="document.getElementById('acc_${m.id}').classList.toggle('open')">
      <span>${escAttr(m.t)}</span><span class="chev">▾</span></div>
-     <div class="b">${manBody(m)}
+     <div class="b">${manBody(m)}${kbBy(m)}
      ${admin?`<div class="row" style="gap:6px;margin-top:10px">
-       <button class="btn sec" style="font-size:12px;padding:8px" onclick="event.stopPropagation();manForm(${i})">수정</button>
-       <button class="btn sec" style="font-size:12px;padding:8px;color:var(--warn)" onclick="event.stopPropagation();manDel(${i})">삭제</button></div>`:''}
+       <button class="btn sec" style="font-size:12px;padding:8px" onclick="event.stopPropagation();manForm(${m.id?`'${m.id}'`:i})">수정</button>
+       <button class="btn sec" style="font-size:12px;padding:8px;color:var(--warn)" onclick="event.stopPropagation();manDel(${m.id?`'${m.id}'`:i})">삭제</button></div>`:''}
      </div></div>`;
  });
  $("manList").innerHTML=mh||(q?"":"");
@@ -1738,8 +1752,8 @@ function renderManual(q=""){
    let pills=(r.t||[]).map(x=>`<span class="pill ${x==='HOT'?'hot':'ice'}">${x}</span>`).join("");
    let rows=(r.ing||[]).map(x=>`<tr><td>${escAttr(x[0])}</td><td>${escAttr(x[1])}</td></tr>`).join("");
    rh+=`<div class="ritem"><div class="rn">${escAttr(r.n)} <span class="pill">${escAttr(r.c)}</span> ${pills}
-     ${admin?`<span class="oact" style="margin-left:auto" onclick="recForm(${i})">수정</span><span class="oact del" onclick="recDel(${i})">삭제</span>`:''}</div>
-     <table class="rtable">${rows}</table></div>`;
+     ${admin?`<span class="oact" style="margin-left:auto" onclick="recForm(${r.id?`'${r.id}'`:i})">수정</span><span class="oact del" onclick="recDel(${r.id?`'${r.id}'`:i})">삭제</span>`:''}</div>
+     <table class="rtable">${rows}</table>${kbBy(r)}</div>`;
  });
  $("recList").innerHTML = q&&!rec.length?(mh?"":rh):rh;
  if(q){document.querySelectorAll('.acc').forEach(a=>a.classList.add('open'));}
@@ -1748,7 +1762,7 @@ function filterManual(v){renderManual(v);}
 
 /* ── 매뉴얼 편집 ── */
 function manForm(i){
- if(!isAdmin(curUser())){toast('관리자·매니저만 수정할 수 있어요');return;}
+ if(!canKB())return; if(kbBlocked())return; i=kbIx(manList(),i); if(i===-1&&arguments[0]!==-1)return;
  const m = i>=0? manList()[i] : {t:'',kw:'',body:''};
  openModal(`<h3>${i>=0?'매뉴얼 수정':'매뉴얼 추가'}</h3>
    <div class="fld"><label>제목</label><input id="mnT" class="tsel" value="${escAttr(m.t||'')}" placeholder="예: 커피 추출 매뉴얼"></div>
@@ -1757,25 +1771,26 @@ function manForm(i){
    <div class="fld" style="margin-top:8px"><label>내용</label>
      <textarea id="mnB" class="inp" style="min-height:160px" placeholder="줄바꿈으로 항목을 구분해 적으세요">${escAttr(manText(m))}</textarea></div>
    <div class="row" style="margin-top:12px"><button class="btn sec" onclick="closeModal()">취소</button>
-     <button class="btn" onclick="manSave(${i})">저장</button></div>`);
+     <button class="btn" onclick="manSave(${i>=0&&m.id?`'${m.id}'`:i})">저장</button></div>`);
  setTimeout(()=>{const el=$('mnT');if(el)el.focus();},60); }
-function manSave(i){
+function manSave(i){ if(!canKB()||kbBlocked())return; manEnsure(); const i0=i; i=kbIx(MAN,i); if(i===-1&&i0!==-1){toast('그 사이 삭제된 매뉴얼이에요');closeModal();return;}
  const t=($('mnT')?$('mnT').value:'').trim(); if(!t){toast('제목을 입력하세요');return;}
  const kw=($('mnK')?$('mnK').value:'').trim();
  const body=($('mnB')?$('mnB').value:'').trim();
  const arr=manEnsure();
- if(i>=0){ arr[i]=Object.assign({},arr[i],{t,kw,body}); delete arr[i].html; }
- else arr.push({id:manId(),t,kw,body});
+ const by=(curUser()&&curUser().name)||'', mt=Date.now();
+ if(i>=0){ arr[i]=Object.assign({},arr[i],{t,kw,body,by,mt}); if(!arr[i].id)arr[i].id=manId(); delete arr[i].html; }
+ else arr.push({id:manId(),t,kw,body,by,mt});
  save(); closeModal(); render(); toast(i>=0?'수정했습니다':'매뉴얼을 추가했습니다'); }
 function manDel(i){
- if(!isAdmin(curUser())){toast('관리자·매니저만 가능해요');return;}
- const m=manList()[i]; if(!m)return;
+ if(!canKB()||kbBlocked())return;
+ i=kbIx(manList(),i); const m=manList()[i]; if(!m)return; const id=m.id;
  askConfirm(`<b>${escAttr(m.t)}</b> 매뉴얼을 삭제할까요?`,'삭제',()=>{
-   const arr=manEnsure(); arr.splice(i,1); save(); render(); toast('삭제했습니다'); }); }
+   const arr=manEnsure(); const k=id?arr.findIndex(x=>x.id===id):i; if(k>=0)arr.splice(k,1); save(); render(); toast('삭제했습니다'); }); }
 
 /* ── 레시피 편집 ── */
 function recForm(i){
- if(!isAdmin(curUser())){toast('관리자·매니저만 수정할 수 있어요');return;}
+ if(!canKB())return; if(kbBlocked())return; i=kbIx(recList(),i); if(i===-1&&arguments[0]!==-1)return;
  const r = i>=0? recList()[i] : {n:'',c:'',t:[],ing:[]};
  const ingTxt=(r.ing||[]).map(x=>x[0]+' : '+x[1]).join('\n');
  const has=x=>(r.t||[]).includes(x);
@@ -1789,9 +1804,9 @@ function recForm(i){
    <div class="fld" style="margin-top:8px"><label>재료 <span class="muted">(한 줄에 하나 · "재료 : 양")</span></label>
      <textarea id="rcG" class="inp" style="min-height:120px" placeholder="우유 : 180g&#10;연유 : 30g">${escAttr(ingTxt)}</textarea></div>
    <div class="row" style="margin-top:12px"><button class="btn sec" onclick="closeModal()">취소</button>
-     <button class="btn" onclick="recSave(${i})">저장</button></div>`);
+     <button class="btn" onclick="recSave(${i>=0?(r.id?`'${r.id}'`:i):-1})">저장</button></div>`);
  setTimeout(()=>{const el=$('rcN');if(el)el.focus();},60); }
-function recSave(i){
+function recSave(i){ if(!canKB()||kbBlocked())return; recEnsure(); const i0=i; i=kbIx(REC,i); if(i===-1&&i0!==-1){toast('그 사이 삭제된 레시피예요');closeModal();return;}
  const n=($('rcN')?$('rcN').value:'').trim(); if(!n){toast('메뉴 이름을 입력하세요');return;}
  const c=($('rcC')?$('rcC').value:'').trim()||'기타';
  const t=[]; if($('rcH')&&$('rcH').checked)t.push('HOT'); if($('rcI')&&$('rcI').checked)t.push('ICE');
@@ -1801,13 +1816,14 @@ function recSave(i){
    const p=s2.split(':'); const name=(p[0]||'').trim(); const amt=p.slice(1).join(':').trim();
    if(name)ing.push([name,amt||'']); });
  const arr=recEnsure();
- if(i>=0)arr[i]={n,c,t,ing}; else arr.push({n,c,t,ing});
+ const by=(curUser()&&curUser().name)||'', mt=Date.now();
+ if(i>=0)arr[i]={id:arr[i].id||manId(),n,c,t,ing,by,mt}; else arr.push({id:manId(),n,c,t,ing,by,mt});
  save(); closeModal(); render(); toast(i>=0?'수정했습니다':'레시피를 추가했습니다'); }
 function recDel(i){
- if(!isAdmin(curUser())){toast('관리자·매니저만 가능해요');return;}
- const r=recList()[i]; if(!r)return;
+ if(!canKB()||kbBlocked())return;
+ i=kbIx(recList(),i); const r=recList()[i]; if(!r)return; const id=r.id, ri=i;
  askConfirm(`<b>${escAttr(r.n)}</b> 레시피를 삭제할까요?`,'삭제',()=>{
-   const arr=recEnsure(); arr.splice(i,1); save(); render(); toast('삭제했습니다'); }); }
+   const arr=recEnsure(); const k=id?arr.findIndex(x=>x.id===id):ri; if(k>=0)arr.splice(k,1); save(); render(); toast('삭제했습니다'); }); }
 
 /* ═══════════ 시간표 ═══════════ */
 function setWeek(off){weekOffset=off;WEEK=buildWeek(off); if(typeof v3LoadWeek==='function'&&WEEK[0])v3LoadWeek(WEEK[0].k);
@@ -4134,6 +4150,9 @@ function planTodoCount(){ const t=todayK(); return plansOn(t).filter(p=>!planDon
 /* ═══════════ 업데이트 내역 (새로고침 후 무엇이 바뀌었는지) ═══════════ */
 const VER_KEY='farmplanet.lastver';
 const CHANGELOG=[
+ {v:'3.7.0', d:'2026-12-23', items:[
+   '<b>매뉴얼·레시피를 누구나 고칠 수 있어요</b> — 추가·수정·삭제 모두. 누가 언제 고쳤는지 ✎로 남아요',
+   '여러 명이 동시에 다른 항목을 고쳐도 서로 덮어쓰지 않아요' ]},
  {v:'3.6.2', d:'2026-11-27', items:[
    '<b>재고에서 발주 담기</b>는 이제 발주 목록에 담기기만 해요 — 실제 발주는 발주 화면에서',
    '분류를 바꾸거나 순서를 옮긴 뒤 다른 품목이 눌리던 문제 수정',
